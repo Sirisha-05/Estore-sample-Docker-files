@@ -1,0 +1,147 @@
+# =========================
+# MySQL Deployment & PVC
+# =========================
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mysql
+  template:
+    metadata:
+      labels:
+        app: mysql
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          env:
+            - name: MYSQL_DATABASE
+              value: ecommerce
+            - name: MYSQL_ROOT_PASSWORD
+              value: root
+          ports:
+            - containerPort: 3306
+          volumeMounts:
+            - name: mysql-data
+              mountPath: /var/lib/mysql
+      volumes:
+        - name: mysql-data
+          persistentVolumeClaim:
+            claimName: mysql-pvc
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+spec:
+  type: ClusterIP
+  selector:
+    app: mysql
+  ports:
+    - port: 3306
+      targetPort: 3306
+
+# =========================
+# Backend Deployment
+# =========================
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: estore-backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: estore-backend
+  template:
+    metadata:
+      labels:
+        app: estore-backend
+    spec:
+      containers:
+        - name: backend
+          image: sirishakancherla/estore-backend:1.0.0
+          ports:
+            - containerPort: 8080
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:mysql://mysql:3306/ecommerce
+            - name: SPRING_DATASOURCE_USERNAME
+              value: root
+            - name: SPRING_DATASOURCE_PASSWORD
+              value: root
+            - name: SPRING_JPA_HIBERNATE_DDL_AUTO
+              value: update
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  type: NodePort
+  selector:
+    app: estore-backend
+  ports:
+    - port: 8080
+      targetPort: 8080
+      nodePort: 30083
+
+# =========================
+# Frontend Deployment
+# =========================
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: estore-frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: estore-frontend
+  template:
+    metadata:
+      labels:
+        app: estore-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: sirishakancherla/estore-frontend:1.0.0
+          ports:
+            - containerPort: 3000          # ✅ React app runs here
+          env:
+            - name: REACT_APP_BACKEND_URL
+              value: http://backend:8080
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+spec:
+  type: NodePort
+  selector:
+    app: estore-frontend
+  ports:
+    - port: 3000                         # ✅ matches React port
+      targetPort: 3000
+      nodePort: 30082
